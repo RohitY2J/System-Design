@@ -1,8 +1,10 @@
 using FluentValidation;
 using HospitalSystem.Application.Behaviours;
 using HospitalSystem.Application.Commands;
+using HospitalSystem.Application.Interfaces;
 using HospitalSystem.Application.Sagas;
 using HospitalSystem.Domain.Interfaces;
+using HospitalSystem.Infrastructure.Http;
 using HospitalSystem.Infrastructure.Messaging;
 using HospitalSystem.Infrastructure.Messaging.Consumers;
 using HospitalSystem.Infrastructure.Outbox;
@@ -17,10 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 // ── Database ─────────────────────────────────────────────────────────────────
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseInMemoryDatabase("HospitalDb"));
-// For production swap to:
-// options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
-// Note: InMemory DB does not support saga state persistence across restarts.
-// For production sagas, use SQL Server or PostgreSQL.
+// For production: options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
 
 // ── Repositories ─────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IPatientRepository, PatientRepository>();
@@ -38,12 +37,28 @@ builder.Services.AddMediatR(cfg =>
 
 builder.Services.AddValidatorsFromAssembly(typeof(AdmitPatientCommand).Assembly);
 
+// ── Session 10: Polly Resilience — External HTTP Clients ─────────────────────
+// Each external service gets its own typed HttpClient with its own pipeline.
+// Pipeline order (outermost → innermost): Bulkhead → CircuitBreaker → Retry → Timeout
+//
+// IMPORTANT: Circuit breaker state is IN-PROCESS MEMORY.
+// In horizontal scaling (multiple instances), each instance has independent state.
+// Fix for distributed circuit breaker: Redis shared state (Session 11).
+builder.Services
+    .AddHttpClient<IInsuranceServiceClient, InsuranceServiceClient>(client =>
+    {
+        client.BaseAddress = new Uri(
+            builder.Configuration["ExternalServices:InsuranceService:BaseUrl"]
+            ?? "http://localhost:5100");
+    })
+    .AddInsuranceServiceResilience();   // ← Polly pipeline defined in ResiliencePipelines.cs
+
 // ── MassTransit + RabbitMQ + Saga State Machine ───────────────────────────────
-// RabbitMQ: docker compose up -d
-// Management UI: http://localhost:15672 (guest/guest)
+// docker compose up -d   →   starts RabbitMQ
+// http://localhost:15672  →  management UI (guest/guest)
 builder.Services.AddMassTransit(x =>
 {
-    // ── Session 8 consumers ──────────────────────────────────────────────────
+    // Session 8 — patient admitted consumer
     x.AddConsumer<PatientAdmittedConsumer>(cfg =>
     {
         cfg.UseMessageRetry(r =>
@@ -53,14 +68,12 @@ builder.Services.AddMassTransit(x =>
                 TimeSpan.FromSeconds(5)));
     });
 
-    // ── Session 9 consumers (saga step handlers) ─────────────────────────────
+    // Session 9 — saga step consumers
     x.AddConsumer<AssignWardCommandConsumer>();
     x.AddConsumer<ReleaseWardCommandConsumer>();
     x.AddConsumer<CheckInsuranceCommandConsumer>();
 
-    // ── Session 9 saga state machine ─────────────────────────────────────────
-    // Saga state persisted to AppDbContext (AdmissionSagaStates table)
-    // Each TransitionTo() saves state before sending next command
+    // Session 9 — saga state machine
     x.AddSagaStateMachine<AdmissionSagaMachine, AdmissionSagaState>()
         .EntityFrameworkRepository(r =>
         {
