@@ -2,7 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/HospitalSystem.API/HospitalSystem.API.csproj" />
     <Project Path="src/HospitalSystem.Application/HospitalSystem.Application.csproj" />
+    <Project Path="src/HospitalSystem.Contracts/HospitalSystem.Contracts.csproj" />
     <Project Path="src/HospitalSystem.Domain/HospitalSystem.Domain.csproj" />
     <Project Path="src/HospitalSystem.Infrastructure/HospitalSystem.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HospitalSystem.Application.Tests/HospitalSystem.Application.Tests.csproj" />
+    <Project Path="tests/HospitalSystem.Architecture.Tests/HospitalSystem.Architecture.Tests.csproj" />
+    <Project Path="tests/HospitalSystem.Domain.Tests/HospitalSystem.Domain.Tests.csproj" />
   </Folder>
 </Solution>

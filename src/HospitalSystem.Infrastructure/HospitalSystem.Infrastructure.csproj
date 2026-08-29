@@ -2,9 +2,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HospitalSystem.Domain\HospitalSystem.Domain.csproj" />
+    <ProjectReference Include="..\HospitalSystem.Contracts\HospitalSystem.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="MassTransit" Version="8.2.3" />
+    <PackageReference Include="MassTransit.RabbitMQ" Version="8.2.3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.0">

@@ -1,4 +1,5 @@
 using HospitalSystem.Domain.Entities;
+using HospitalSystem.Domain.Outbox;
 using HospitalSystem.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,15 +12,19 @@ public class AppDbContext : DbContext
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<Ward> Wards => Set<Ward>();
 
+    /// <summary>
+    /// Outbox messages — written in the same transaction as business data (Session 7).
+    /// Read by OutboxWorker to publish to RabbitMQ (Session 8).
+    /// </summary>
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Patient>(entity =>
         {
             entity.HasKey(p => p.Id);
-
             entity.Property(p => p.FullName).IsRequired().HasMaxLength(200);
 
-            // Value Object — stored as a single string column
             entity.Property(p => p.MedicareNumber)
                 .HasConversion(
                     v => v.Value,
@@ -29,7 +34,6 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(p => p.MedicareNumber).IsUnique();
 
-            // Value Object — stored as two columns
             entity.OwnsOne(p => p.ContactInfo, ci =>
             {
                 ci.Property(c => c.PhoneNumber).HasColumnName("PhoneNumber").HasMaxLength(20);
@@ -41,6 +45,16 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(w => w.Id);
             entity.Property(w => w.Name).IsRequired().HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<OutboxMessage>(entity =>
+        {
+            entity.HasKey(o => o.Id);
+            entity.Property(o => o.MessageType).IsRequired().HasMaxLength(200);
+            entity.Property(o => o.Payload).IsRequired();
+
+            // Index for worker query — only unprocessed messages, ordered by OccurredAt
+            entity.HasIndex(o => new { o.ProcessedAt, o.OccurredAt });
         });
     }
 }
