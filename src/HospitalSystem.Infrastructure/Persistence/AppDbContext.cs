@@ -1,7 +1,10 @@
+using HospitalSystem.Application.Sagas;
 using HospitalSystem.Domain.Entities;
-using HospitalSystem.Domain.Outbox;
 using HospitalSystem.Domain.ValueObjects;
+using HospitalSystem.Infrastructure.Sagas;
+using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.EntityFrameworkCore;
+using DomainOutboxMessage = HospitalSystem.Domain.Outbox.OutboxMessage;
 
 namespace HospitalSystem.Infrastructure.Persistence;
 
@@ -12,11 +15,15 @@ public class AppDbContext : DbContext
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<Ward> Wards => Set<Ward>();
 
+    /// <summary>Outbox messages — Session 7+8.</summary>
+    public DbSet<DomainOutboxMessage> OutboxMessages => Set<DomainOutboxMessage>();
+
     /// <summary>
-    /// Outbox messages — written in the same transaction as business data (Session 7).
-    /// Read by OutboxWorker to publish to RabbitMQ (Session 8).
+    /// Saga state — Session 9.
+    /// Persisted by MassTransit after every state transition.
+    /// Each row = one in-flight admission workflow instance.
     /// </summary>
-    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<AdmissionSagaState> AdmissionSagaStates => Set<AdmissionSagaState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -47,14 +54,24 @@ public class AppDbContext : DbContext
             entity.Property(w => w.Name).IsRequired().HasMaxLength(100);
         });
 
-        modelBuilder.Entity<OutboxMessage>(entity =>
+        modelBuilder.Entity<DomainOutboxMessage>(entity =>
         {
             entity.HasKey(o => o.Id);
             entity.Property(o => o.MessageType).IsRequired().HasMaxLength(200);
             entity.Property(o => o.Payload).IsRequired();
-
-            // Index for worker query — only unprocessed messages, ordered by OccurredAt
             entity.HasIndex(o => new { o.ProcessedAt, o.OccurredAt });
+        });
+
+        // Session 9 — Saga state table configuration
+        // SagaClassMap.Configure only takes EntityTypeBuilder — let MassTransit handle full configuration
+        modelBuilder.Entity<AdmissionSagaState>(entity =>
+        {
+            entity.HasKey(s => s.CorrelationId);
+            entity.Property(s => s.CurrentState).HasMaxLength(64);
+            entity.Property(s => s.PatientName).HasMaxLength(200);
+            entity.Property(s => s.MedicareNumber).HasMaxLength(10);
+            entity.Property(s => s.CancellationReason).HasMaxLength(500);
+            entity.HasIndex(s => s.PatientId);
         });
     }
 }
